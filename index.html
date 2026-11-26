@@ -1,0 +1,107 @@
+<!doctype html>
+<html lang="fr"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Tour Idle">
+<title>Tour Idle</title>
+<style>
+:root{--bg:#1b1e3a;--panel:#262a4d;--ink:#eef0fa;--dim:#9aa0c8;--sand:#f2c879;--teal:#5ad1c4;--red:#e4572e;color-scheme:dark}
+*{box-sizing:border-box}
+html,body{height:100%;margin:0}
+body{background:var(--bg);color:var(--ink);font:16px/1.4 "Avenir Next",Avenir,"Segoe UI",sans-serif;display:flex;flex-direction:column;padding:env(safe-area-inset-top) 0 env(safe-area-inset-bottom);touch-action:manipulation;user-select:none;-webkit-user-select:none}
+#st{padding:10px 14px;display:flex;gap:16px;flex-wrap:wrap;font-weight:600}
+#st span{color:var(--dim);font-weight:400}
+#c{flex:1;min-height:40vh;width:100%;display:block}
+#m{min-height:1.6em;text-align:center;color:var(--sand);padding:4px}
+.row{display:grid;grid-template-columns:repeat(auto-fit,minmax(150px,1fr));gap:8px;padding:6px 12px}
+h2{font-size:14px;font-weight:600;margin:6px 14px 0;color:var(--dim)}
+button{font:inherit;color:var(--ink);background:var(--panel);border:2px solid #3b4080;border-radius:10px;padding:10px;text-align:left}
+button:active:not(:disabled){transform:scale(.97)}
+button:disabled{opacity:.45}
+#up button:not(:disabled){border-color:var(--teal)}
+#pm button:not(:disabled){border-color:var(--sand)}
+button:focus-visible{outline:3px solid var(--sand)}
+</style></head><body>
+<div id="st"></div>
+<canvas id="c"></canvas>
+<div id="m"></div>
+<h2>Cette partie (pièces)</h2><div class="row" id="up"></div>
+<h2>Améliorations permanentes (cash)</h2><div class="row" id="pm"></div>
+<script>
+const $=s=>document.querySelector(s),cv=$("#c"),ctx=cv.getContext("2d");
+let W=0,H=0;
+function rs(){W=cv.width=cv.clientWidth;H=cv.height=cv.clientHeight}
+addEventListener("resize",rs);rs();
+const KEY="tourIdleV1";
+let S={cash:0,perm:{dmg:0,hp:0,cash:0},best:1,seen:Date.now()};
+try{Object.assign(S,JSON.parse(localStorage.getItem(KEY)||"{}"))}catch(e){}
+function save(){S.seen=Date.now();try{localStorage.setItem(KEY,JSON.stringify(S))}catch(e){}}
+let msg="";
+const rate=()=>Math.pow(S.best,1.5)*30*(1+S.perm.cash*.3);
+function away(){const h=Math.min(8,(Date.now()-S.seen)/36e5),g=Math.floor(h*rate());
+  if(h>.02&&g>0){S.cash+=g;msg="Pendant ton absence : +"+g+" ¢";setTimeout(()=>msg="",6000)}S.seen=Date.now()}
+away();
+const UP={dmg:["Dégâts",10,1.2],spd:["Cadence",15,1.2],rng:["Portée",12,1.25],hp:["Vie",10,1.2]};
+const PM={dmg:["Dégâts permanents",20,1.6],hp:["Vie permanente",20,1.6],cash:["Gains hors connexion",30,1.8]};
+let R;
+const maxHp=()=>100*(1+R.up.hp*.3)*(1+S.perm.hp*.25);
+const dmg=()=>10*(1+R.up.dmg*.5)*(1+S.perm.dmg*.25);
+const rps=()=>1.5*(1+R.up.spd*.12);
+const rng=()=>Math.min(Math.min(W,H)*.45,110+R.up.rng*12);
+function newRun(){R={coins:0,up:{dmg:0,spd:0,rng:0,hp:0},wave:1,t:0,sp:0,en:[],bl:[],cd:0,hp:1,dead:0,last:0};R.hp=maxHp()}
+newRun();
+function step(dt){
+  if(R.dead>0){R.dead-=dt;if(R.dead<=0)newRun();return}
+  const cx=W/2,cy=H/2;
+  R.t+=dt;R.wave=1+Math.floor(R.t/15);
+  R.sp-=dt;
+  if(R.sp<=0){R.sp=Math.max(.25,Math.pow(.97,R.wave));
+    const a=Math.random()*6.283,d=Math.hypot(W,H)/2+20,hp=10*Math.pow(1.13,R.wave);
+    R.en.push({x:cx+Math.cos(a)*d,y:cy+Math.sin(a)*d,hp:hp,m:hp,v:Math.min(80,35+R.wave*.8)})}
+  R.cd-=dt;
+  if(R.cd<=0){let b=null,bd=1e9;
+    for(const e of R.en){const d=Math.hypot(e.x-cx,e.y-cy);if(d<bd){bd=d;b=e}}
+    if(b&&bd<=rng()){R.cd=1/rps();R.bl.push({x:cx,y:cy,t:b})}}
+  for(const b of R.bl){const e=b.t;
+    if(e.hp<=0){b.x=null;continue}
+    const dx=e.x-b.x,dy=e.y-b.y,d=Math.hypot(dx,dy);
+    if(d<9){e.hp-=dmg();b.x=null}else{b.x+=dx/d*420*dt;b.y+=dy/d*420*dt}}
+  R.bl=R.bl.filter(b=>b.x!==null);
+  for(const e of R.en){const dx=cx-e.x,dy=cy-e.y,d=Math.hypot(dx,dy);
+    if(d<20){R.hp-=5*Math.pow(1.09,R.wave);e.hp=-1;e.hit=1}else{e.x+=dx/d*e.v*dt;e.y+=dy/d*e.v*dt}}
+  for(const e of R.en)if(e.hp<=0&&!e.hit)R.coins+=Math.ceil(Math.pow(1.1,R.wave));
+  R.en=R.en.filter(e=>e.hp>0);
+  R.hp=Math.min(maxHp(),R.hp+maxHp()*.005*dt);
+  if(R.hp<=0){const g=Math.floor(Math.pow(R.wave,1.5)*2);S.cash+=g;S.best=Math.max(S.best,R.wave);R.dead=1.5;R.last=g;R.en=[];R.bl=[];save()}
+}
+function draw(){
+  const cx=W/2,cy=H/2;ctx.clearRect(0,0,W,H);
+  ctx.strokeStyle="rgba(90,209,196,.3)";ctx.beginPath();ctx.arc(cx,cy,rng(),0,6.283);ctx.stroke();
+  ctx.fillStyle="#e4572e";
+  for(const e of R.en){ctx.globalAlpha=.4+.6*Math.max(0,e.hp)/e.m;ctx.beginPath();ctx.arc(e.x,e.y,7,0,6.283);ctx.fill()}
+  ctx.globalAlpha=1;ctx.fillStyle="#fff";
+  for(const b of R.bl)ctx.fillRect(b.x-2,b.y-2,4,4);
+  ctx.fillStyle="#f2c879";ctx.beginPath();ctx.arc(cx,cy,16,0,6.283);ctx.fill();
+  const p=Math.max(0,R.hp/maxHp());
+  ctx.fillStyle="#3b4080";ctx.fillRect(cx-25,cy+24,50,5);
+  ctx.fillStyle="#5ad1c4";ctx.fillRect(cx-25,cy+24,50*p,5);
+}
+const cost=(d,l)=>Math.ceil(d[1]*Math.pow(d[2],l));
+const fmt=n=>n>=1e6?(n/1e6).toFixed(1)+"M":n>=1e3?(n/1e3).toFixed(1)+"k":""+Math.floor(n);
+for(const k in UP){const b=document.createElement("button");b.id="u"+k;
+  b.onclick=()=>{const c=cost(UP[k],R.up[k]);if(R.coins>=c&&!R.dead){R.coins-=c;R.up[k]++}};$("#up").appendChild(b)}
+for(const k in PM){const b=document.createElement("button");b.id="p"+k;
+  b.onclick=()=>{const c=cost(PM[k],S.perm[k]);if(S.cash>=c){S.cash-=c;S.perm[k]++;save()}};$("#pm").appendChild(b)}
+function ui(){
+  $("#st").innerHTML="Vague "+R.wave+" <span>record "+S.best+"</span> Pièces "+fmt(R.coins)+" Cash "+fmt(S.cash)+" ¢";
+  for(const k in UP){const c=cost(UP[k],R.up[k]),b=$("#u"+k);b.textContent=UP[k][0]+" niv. "+R.up[k]+" : "+fmt(c);b.disabled=R.coins<c||R.dead>0}
+  for(const k in PM){const c=cost(PM[k],S.perm[k]),b=$("#p"+k);b.textContent=PM[k][0]+" niv. "+S.perm[k]+" : "+fmt(c)+" ¢";b.disabled=S.cash<c}
+  $("#m").textContent=R.dead>0?"Tour détruite : +"+R.last+" ¢":msg;
+}
+let last=performance.now(),acc=0;
+function loop(t){const dt=Math.min(.1,(t-last)/1e3);last=t;step(dt);draw();acc+=dt;if(acc>.2){acc=0;ui()}requestAnimationFrame(loop)}
+requestAnimationFrame(loop);
+document.addEventListener("visibilitychange",()=>{if(document.hidden)save();else{away();last=performance.now()}});
+setInterval(save,5000);
+if("serviceWorker" in navigator)navigator.serviceWorker.register("sw.js").catch(()=>{});
+</script></body></html>
